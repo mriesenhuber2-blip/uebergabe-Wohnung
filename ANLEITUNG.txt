@@ -1,0 +1,48 @@
+ÜBERGABEPROTOKOLL – WEB-APP FÜR ANDROID
+=======================================
+
+1. ONLINE STELLEN (einmalig, ca. 15 Minuten)
+   Die App braucht eine HTTPS-Adresse, sonst funktionieren Kamera und
+   "Zum Startbildschirm hinzufügen" nicht. Zum Beispiel mit Netlify:
+   - Kostenloses Konto auf netlify.com anlegen.
+   - "Add new site" > "Deploy manually" wählen.
+   - Diesen entpackten Ordner (mit index.html) in das Feld ziehen.
+   - Netlify zeigt eine Adresse wie https://irgendwas.netlify.app
+   Alternative: GitHub Pages (Repository anlegen, Dateien hochladen,
+   unter Settings > Pages veröffentlichen).
+
+   Hinweis: Auf dem Server liegt nur die App. Die Protokolle, Fotos
+   und Unterschriften bleiben ausschließlich auf dem Handy.
+
+2. AUF DEM ANDROID-HANDY INSTALLIEREN
+   - Adresse in Chrome öffnen.
+   - Menü (drei Punkte) > "App installieren" bzw.
+     "Zum Startbildschirm hinzufügen".
+   - Danach startet die App wie eine normale App vom Startbildschirm
+     und funktioniert auch ohne Internet.
+
+3. EINMALIG EINRICHTEN
+   - Zahnrad oben rechts: Name des Vermieters, Kontakt, Ort.
+   - Checkliste, Räume, Zähler, Schlüssel, Übergabetexte und
+     Schutzklausel nach Bedarf anpassen (eine Zeile = ein Punkt).
+
+4. ABLAUF BEI EINER ÜBERGABE
+   - "Neues Protokoll: Einzug" oder "Auszug" tippen.
+   - Angaben, Zählerstände, Schlüssel ausfüllen.
+   - Je Raum: "In Ordnung" oder "Mängel", Mängel genau beschreiben,
+     Fotos aufnehmen.
+   - Checkliste abhaken, Schutzklausel bestätigen.
+   - Beide unterschreiben. Ab der ersten Unterschrift ist der Inhalt
+     gesperrt (Änderung nur nach Löschen der Unterschriften).
+   - "Abschließen" > "PDF per E-Mail teilen" > Gmail wählen.
+     Empfänger (Mieter/in und sich selbst) im Mailprogramm eintragen.
+     Die Adressen stehen zur Kontrolle im Mailtext.
+
+5. WICHTIG
+   - Werden die Browserdaten von Chrome gelöscht, sind die gespeicherten
+     Protokolle weg. Das versendete PDF ist die Sicherungskopie.
+   - Update der App: Dateien neu hochladen und in sw.js die
+     Versionsnummer (z. B. uebergabe-v2 -> v3) erhöhen.
+   - Die Texte sind Vorschläge, keine Rechtsberatung. Vor dem echten
+     Einsatz idealerweise von einer Fachperson (z. B. Mieterschutz-
+     verband, Rechtsanwalt) prüfen lassen.

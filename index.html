@@ -12,7 +12,11 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;background:var(--blue);color:#fff;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}
-header h1{flex:1;font-size:18px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li-wrap{display:flex;gap:8px;align-items:stretch;margin:0 0 10px}
+.li-wrap .list-item{margin:0;flex:1}
+.li-del{flex:0 0 52px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--bad);font-size:20px}
+.ai-box{background:#f2ecff;border:1px solid #cdbaf5;border-radius:10px;padding:10px;margin-top:8px;font-size:14px;white-space:pre-wrap}
+header h1{flex:1;font-size:16px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{background:transparent;border:0;color:#fff;font-size:22px;min-width:40px;min-height:40px}
 main{max-width:760px;margin:0 auto;padding:12px 12px 120px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
@@ -122,6 +126,9 @@ const DB = {
 
 /* ================= Standardvorlagen (in den Einstellungen änderbar) ================= */
 const DEFAULTS = {
+  appTitle: "Übergabeprotokolle Markus Riesenhuber",
+  aiKey: "",
+  aiModel: "claude-sonnet-5-5",
   vermieter: "",
   vermieterKontakt: "",
   ort: "",
@@ -158,7 +165,7 @@ async function loadSettings(){ const s = await DB.getKV("settings"); S = Object.
 async function saveSettings(){ await DB.setKV("settings", S); }
 
 /* ================= Protokoll-Modell ================= */
-function newProtocol(type){
+function newProtocol(type, rooms){
   return {
     id: uid(), type, created: Date.now(), date: Date.now(),
     address: "", top: "", flaeche: "",
@@ -166,7 +173,7 @@ function newProtocol(type){
     mieter: "", mieterEmail: "", mieterKontakt: "", anwesend: "",
     meters: S.meters.map(n => ({name: n, nr: "", stand: ""})), meterPhotos: [],
     keys: S.keys.map(n => ({name: n, anzahl: ""})),
-    rooms: S.rooms.map(n => ({name: n, status: "", note: "", photos: []})),
+    rooms: (rooms || S.rooms).map(n => ({name: n, status: "", note: "", photos: []})),
     checklist: S.checklist.map(t => ({text: t, checked: false})),
     vereinbarungen: "",
     text: type === "einzug" ? S.textEinzug : S.textAuszug,
@@ -193,7 +200,7 @@ $("#hSettings").onclick = () => showSettings();
 
 /* ---------- Liste ---------- */
 async function showList(){
-  cur = null; setHeader("Übergabeprotokolle", false); $("#bottom").hidden = true;
+  cur = null; setHeader(S.appTitle || "Übergabeprotokolle", false); $("#bottom").hidden = true;
   const all = (await DB.all()).sort((a, b) => b.created - a.created);
   $("#view").innerHTML = `
     <div class="card stack">
@@ -201,25 +208,68 @@ async function showList(){
       <button class="btn full" data-new="auszug">+ Neues Protokoll: Auszug</button>
     </div>
     ${all.length ? "" : '<p class="muted" style="text-align:center">Noch keine Protokolle. Alles wird nur auf diesem Handy gespeichert.</p>'}
-    ${all.map(p => `<button class="list-item" data-open="${p.id}">
+    ${all.map(p => `<div class="li-wrap"><button class="list-item" data-open="${p.id}">
         <b>${esc(p.address || "(ohne Adresse)")}${p.top ? ", " + esc(p.top) : ""}</b>
         <span class="muted">${p.type === "einzug" ? "Einzug" : "Auszug"} · ${esc(p.mieter || "Mieter/in offen")} · ${fmtDT(p.date)}</span>
-        ${statusBadge(p)}</button>`).join("")}`;
+        ${statusBadge(p)}</button>
+        <button class="li-del" data-del="${p.id}" aria-label="Protokoll löschen">🗑</button></div>`).join("")}`;
   $("#view").onclick = async e => {
-    const n = e.target.closest("[data-new]"); const o = e.target.closest("[data-open]");
-    if (n){ const p = newProtocol(n.dataset.new); await DB.put(p); requestPersist(); openProtocol(p.id); }
+    const n = e.target.closest("[data-new]"), o = e.target.closest("[data-open]"), d = e.target.closest("[data-del]");
+    if (n) showRoomPicker(n.dataset.new);
     if (o) openProtocol(o.dataset.open);
+    if (d){ const p = all.find(x => x.id === d.dataset.del);
+      const msg = p.locked
+        ? "Dieses Protokoll ist ABGESCHLOSSEN und unterschrieben. Wirklich löschen? Stelle sicher, dass das PDF verschickt bzw. gesichert ist."
+        : "Diesen Entwurf endgültig löschen?";
+      if (confirm(msg)){ await DB.del(p.id); toast("Protokoll gelöscht"); showList(); } }
   };
   $("#view").oninput = null; $("#view").onchange = null;
   window.scrollTo(0, 0);
 }
 async function requestPersist(){ try{ if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }catch(_){} }
 
+/* ---------- Räume auswählen (vor neuem Protokoll) ---------- */
+function showRoomPicker(type){
+  setHeader(type === "einzug" ? "Neu: Einzug" : "Neu: Auszug", true); $("#bottom").hidden = true;
+  const extra = [];
+  const render = () => {
+    const all = [...S.rooms, ...extra];
+    $("#view").innerHTML = `
+    <div class="card"><h2>Welche Räume hat die Wohnung?</h2>
+      <p class="hint">Nur angehakte Räume kommen ins Protokoll.</p>
+      ${all.map((r, i) => `<label class="check"><input type="checkbox" data-room="${i}" checked><span>${esc(r)}</span></label>`).join("")}
+      <div class="row" style="margin-top:10px"><input type="text" id="pickNew" placeholder="Weiteren Raum hinzufügen"><button class="btn" style="flex:0" id="pickAdd">+</button></div>
+    </div>
+    <button class="btn primary full" id="pickGo">Protokoll anlegen</button>`;
+  };
+  render();
+  $("#view").oninput = null; $("#view").onchange = null;
+  $("#view").onclick = async e => {
+    if (e.target.id === "pickAdd"){ const v = $("#pickNew").value.trim(); if (!v) return;
+      const state = [...document.querySelectorAll("[data-room]")].map(c => c.checked);
+      extra.push(v); render(); document.querySelectorAll("[data-room]").forEach((c, i) => { if (i < state.length) c.checked = state[i]; }); }
+    if (e.target.id === "pickGo"){
+      const all = [...S.rooms, ...extra];
+      const rooms = [...document.querySelectorAll("[data-room]")].filter(c => c.checked).map(c => all[+c.dataset.room]);
+      if (!rooms.length){ toast("Bitte mindestens einen Raum auswählen."); return; }
+      const p = newProtocol(type, rooms); await DB.put(p); requestPersist(); openProtocol(p.id);
+    }
+  };
+  window.scrollTo(0, 0);
+}
+
 /* ---------- Einstellungen ---------- */
 function showSettings(){
   setHeader("Einstellungen / Vorlagen", true); $("#bottom").hidden = true;
   $("#view").innerHTML = `
   <div class="info">Diese Vorlagen werden bei jedem <b>neuen</b> Protokoll übernommen. Bestehende Protokolle bleiben unverändert.</div><br>
+  <div class="card"><h2>App-Titel</h2>
+    <input type="text" data-s="appTitle" value="${esc(S.appTitle)}"></div>
+  <div class="card"><h2>Foto-Analyse mit KI (optional)</h2>
+    <p class="hint">Ohne Schlüssel ist die Funktion aus. Mit Schlüssel werden die Fotos eines Raums <b>nur beim Tippen auf „Vorschlag aus Fotos“</b> an Anthropic (Claude) geschickt. Das braucht Internet und kostet pro Analyse ein paar Cent vom eigenen Guthaben. Der Schlüssel bleibt nur auf diesem Handy gespeichert.</p>
+    <label>API-Schlüssel (beginnt mit sk-ant-…)</label><input type="text" data-s="aiKey" value="${esc(S.aiKey)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label>Modell</label><input type="text" data-s="aiModel" value="${esc(S.aiModel)}" autocapitalize="off">
+    <p class="hint">Standard: claude-sonnet-5-5 (genauer). Günstiger: claude-haiku-5-5.</p></div>
   <div class="card"><h2>Vermieter/in (Vorbelegung)</h2>
     <label>Name</label><input type="text" data-s="vermieter" value="${esc(S.vermieter)}">
     <label>E-Mail / Telefon</label><input type="text" data-s="vermieterKontakt" value="${esc(S.vermieterKontakt)}">
@@ -323,6 +373,9 @@ function renderEdit(){
       <button class="bad ${r.status === "mangel" ? "on" : ""}" data-status="${i}" data-v="mangel">! Mängel</button></div>
     <textarea data-k="rooms.${i}.note" placeholder="Zustand / Mängel genau beschreiben, z. B. „Kratzer 10 cm im Parkett vor dem Fenster“" style="min-height:70px">${esc(r.note)}</textarea>
     ${photoThumbs(r.photos, "room" + i, nums["room" + i])}${photoButtons("room" + i)}
+    ${S.aiKey && r.photos.length ? `<button class="btn small full hide-locked" style="margin-top:8px" data-ai="${i}">✨ Mangel-Vorschlag aus Fotos</button>` : ""}
+    ${r.ai ? `<div class="ai-box hide-locked"><b>KI-Vorschlag, bitte prüfen:</b>\n${esc(r.ai)}
+      <div class="row" style="margin-top:8px"><button class="btn small" data-aiok="${i}">In Beschreibung übernehmen</button><button class="btn small danger" data-aino="${i}">Verwerfen</button></div></div>` : ""}
   </div>`).join("")}
   <div class="card hide-locked"><div class="row"><input type="text" id="newRoom" placeholder="Weiteren Raum hinzufügen"><button class="btn" style="flex:0" id="addRoom">+</button></div></div>
 
@@ -388,6 +441,11 @@ async function onEditClick(e){
     if ((r.photos.length || r.note) && !confirm(`„${r.name}“ samt Notiz und Fotos entfernen?`)) return;
     cur.rooms.splice(+t.dataset.delroom, 1); await saveNow(); renderEdit(); window.scrollTo(0, y); }
   else if (t.id === "addRoom"){ const n = $("#newRoom").value.trim(); if (!n) return; cur.rooms.push({name: n, status: "", note: "", photos: []}); await saveNow(); renderEdit(); window.scrollTo(0, y); }
+  else if (t.dataset.ai !== undefined){ await aiSuggest(+t.dataset.ai); window.scrollTo(0, y); }
+  else if (t.dataset.aiok !== undefined){ const r = cur.rooms[+t.dataset.aiok];
+    r.note = (r.note.trim() ? r.note.trim() + "\n" : "") + r.ai; if (!/^kein mangel/i.test(r.ai.trim())) r.status = "mangel";
+    r.ai = ""; await saveNow(); renderEdit(); window.scrollTo(0, y); }
+  else if (t.dataset.aino !== undefined){ cur.rooms[+t.dataset.aino].ai = ""; await saveNow(); renderEdit(); window.scrollTo(0, y); }
   else if (t.dataset.sign){ await saveNow(); openSig(t.dataset.sign); }
   else if (t.id === "clearSigs"){ if (!confirm("Beide Unterschriften löschen? Danach muss neu unterschrieben werden.")) return;
     cur.sig = {vermieter: null, mieter: null, vermieterAt: null, mieterAt: null}; await saveNow(); renderEdit(); window.scrollTo(0, y); }
@@ -419,6 +477,35 @@ async function addPhotos(path, files, gallery){
     await saveNow();
   }catch(err){ alert("Foto konnte nicht übernommen werden: " + err.message); }
   busy(false); renderEdit(); window.scrollTo(0, y);
+}
+
+/* ---------- KI-Vorschlag aus Fotos (optional, nur mit eigenem API-Schlüssel) ---------- */
+async function aiSuggest(i){
+  const r = cur.rooms[i];
+  if (!navigator.onLine){ alert("Keine Internetverbindung. Die Foto-Analyse braucht Internet."); return; }
+  const photos = r.photos.slice(-5);
+  const content = photos.map(ph => ({type: "image", source: {type: "base64", media_type: "image/jpeg", data: ph.data.split(",")[1]}}));
+  content.push({type: "text", text:
+`Du hilfst bei einem Wohnungsübergabeprotokoll (${cur.type === "einzug" ? "Einzug" : "Auszug"}) in Österreich. Raum: „${r.name}“.
+Beschreibe nur Mängel oder Beschädigungen, die auf den Fotos tatsächlich sichtbar sind, sachlich im Protokollstil auf Deutsch: was, wo genau, ungefähre Größe, wenn erkennbar. Eine Zeile pro Mangel, beginnend mit „- “, mit Fotonummer in Klammern (Foto 1 = erstes Bild).
+Keine Vermutungen über Ursache oder Schuld, keine Kostenschätzung. Kennzeichne Spuren, die nach gewöhnlicher Abnützung aussehen, mit „(Gebrauchsspur)“. Wenn nichts zu erkennen ist oder die Bildqualität nicht reicht, antworte genau: „Kein Mangel auf den Fotos erkennbar.“ Keine Einleitung, kein Schlusssatz.`});
+  busy(true);
+  try{
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {"content-type": "application/json", "x-api-key": S.aiKey.trim(), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true"},
+      body: JSON.stringify({model: S.aiModel.trim() || "claude-sonnet-5-5", max_tokens: 600, messages: [{role: "user", content}]})
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((j.error && j.error.message) || ("HTTP " + res.status));
+    const txt = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
+    if (!txt) throw new Error("Leere Antwort");
+    // Fotonummern der KI (1..n) auf die Nummern im Protokoll umrechnen
+    const base = numberPhotos(cur)["room" + i] + (r.photos.length - photos.length);
+    r.ai = txt.replace(/Foto (\d+)/g, (m, n) => "Foto " + (base + (+n) - 1));
+    await saveNow(); renderEdit();
+  }catch(err){ alert("Foto-Analyse fehlgeschlagen: " + err.message + "\n\nBitte Schlüssel, Modell und Guthaben in den Einstellungen prüfen."); }
+  finally{ busy(false); }
 }
 
 /* ---------- Unterschrift ---------- */
